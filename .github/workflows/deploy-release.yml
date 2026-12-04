@@ -25,7 +25,7 @@ jobs:
       (github.event_name == 'release' && !github.event.release.prerelease)
     name: Deploy to VSMPPi
     environment: production-deploy
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, cc, iac, opentofu]
     timeout-minutes: 15
     steps:
       - name: Validate published release
@@ -42,50 +42,22 @@ jobs:
             --jq 'select(.draft == false and .prerelease == false) | .tag_name' \
             | grep -Fx "$TAG"
 
-      - name: Connect to Tailscale
+      - name: Set up LAN SSH
+        id: ssh
         # yamllint disable-line rule:line-length
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        uses: worganisation/github-config-files/actions/lan-ssh@ff2bdafb7120c951c6dfa6d968e1e4a69b9092ec
         with:
-          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:ci
-
-      - name: Set up SSH identity and pinned host key
-        env:
-          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
-          VSMP_SSH_KNOWN_HOSTS: ${{ secrets.VSMP_SSH_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          test -n "$DEPLOY_SSH_PRIVATE_KEY"
-          test -n "$VSMP_SSH_KNOWN_HOSTS"
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/vsmp_deploy_key"
-          printf '%s\n' "$VSMP_SSH_KNOWN_HOSTS" > "$HOME/.ssh/vsmp_known_hosts"
-          chmod 600 "$HOME/.ssh/vsmp_deploy_key" "$HOME/.ssh/vsmp_known_hosts"
+          private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          known-hosts: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
 
       - name: Deploy release tag
         env:
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
-          DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
-          VSMP_TAILSCALE_HOSTNAME: ${{ vars.VSMP_TAILSCALE_HOSTNAME }}
+          SSH_CONFIG: ${{ steps.ssh.outputs.config }}
         run: |
           set -euo pipefail
-          if [[ ! "$DEPLOY_SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
-            echo "::error::Invalid DEPLOY_SSH_USER"
-            exit 1
-          fi
-          if [[ ! "$VSMP_TAILSCALE_HOSTNAME" =~ ^[a-zA-Z0-9.-]+$ ]]; then
-            echo "::error::Invalid VSMP_TAILSCALE_HOSTNAME"
-            exit 1
-          fi
-          ip="$(tailscale ip -4 "$VSMP_TAILSCALE_HOSTNAME")"
-          ssh -i "$HOME/.ssh/vsmp_deploy_key" \
-            -o BatchMode=yes \
-            -o ConnectTimeout=10 \
-            -o HostKeyAlias=vsmppi \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/vsmp_known_hosts" \
-            "${DEPLOY_SSH_USER}@${ip}" \
-            "bash -lc 'cd /home/${DEPLOY_SSH_USER}/very-slow-movie-player && just deploy ${TAG}'"
-          echo "Deployed ${TAG} to ${VSMP_TAILSCALE_HOSTNAME}" >> "$GITHUB_STEP_SUMMARY"
+          # The release validation step checks TAG before it is passed to SSH.
+          # shellcheck disable=SC2029
+          ssh -F "$SSH_CONFIG" worgarside@10.0.0.52 \
+            "bash -lc 'cd /home/worgarside/very-slow-movie-player && just deploy ${TAG}'"
+          echo "Deployed ${TAG} to VSMPPi" >> "$GITHUB_STEP_SUMMARY"

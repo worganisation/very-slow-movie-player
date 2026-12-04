@@ -269,11 +269,7 @@ In Grafana Explore, select **Application traces** and query `{ resource.service.
 
 Prepare the next version through a reviewed PR before running **Semantic Release**: update `project.version` in `pyproject.toml`, `very_slow_movie_player/__init__.py` and the root package version in `uv.lock`. The workflow checks that the committed version matches Semantic Release's expected version, then publishes the release tag without pushing a version commit to protected `main`. Release notes are published on GitHub; the locked runtime dependencies are installed during deployment.
 
-The **Semantic Release** workflow is started manually on `main`. When it
-publishes a stable GitHub release, **Deploy VSMP Release** joins Tailscale and
-deploys that exact tag to VSMPPi. The same deployment workflow can redeploy a
-published tag through **Actions → Deploy VSMP Release → Run workflow**. A
-prerelease, draft, or tag without a published release is not deployed.
+The **Semantic Release** workflow is started manually on `main`. When it publishes a stable GitHub release, **Deploy VSMP Release** uses the shared CC Linux runner to deploy that exact tag over LAN SSH to `worgarside@10.0.0.52`. The same deployment workflow can redeploy a published tag through **Actions → Deploy VSMP Release → Run workflow**. A prerelease, draft, or tag without a published release is not deployed.
 
 The Pi checkout is `/home/worgarside/very-slow-movie-player`. `just deploy
 <tag>` refuses local changes, checks that the tag is on `origin/main`, installs
@@ -281,26 +277,16 @@ locked runtime dependencies with uv, then restarts `vsmp.service`. Deployment
 reports success only if the same service process stays active for 20 seconds
 without a systemd restart; this catches startup crashes but does not prove that
 frames are rendering on the display.
-The systemd unit in `service/vsmp.service` uses the Pi's `worgarside` account.
-The Pi needs Git, uv, just, Tailscale, SSH, SPI, and a populated private `.env`
-before its first deployment. Allow the deploy account to run only
-`systemctl restart vsmp.service` and `systemctl is-active vsmp.service` without
-an interactive sudo password.
+The systemd unit in `service/vsmp.service` uses the Pi's `worgarside` account. The Pi needs Git, uv, just, SSH, SPI, and a populated private `.env` before its first deployment. Allow the deploy account to run only `systemctl restart vsmp.service` and `systemctl is-active vsmp.service` without an interactive sudo password.
 
-Configure a `production-deploy` GitHub environment with these values:
+Configure these Actions settings in `production-deploy`:
 
 | Kind | Name | Purpose |
 | --- | --- | --- |
-| Variable | `TS_OAUTH_CLIENT_ID` | Tailscale OAuth client tagged `tag:ci` |
-| Secret | `TS_OAUTH_SECRET` | Matching OAuth secret |
-| Variable | `VSMP_TAILSCALE_HOSTNAME` | Pi's Tailscale name, e.g. `vsmppi` |
-| Variable | `DEPLOY_SSH_USER` | Pi SSH account, `worgarside` |
 | Secret | `DEPLOY_SSH_PRIVATE_KEY` | VSMP-specific deploy key |
-| Secret | `VSMP_SSH_KNOWN_HOSTS` | Verified `vsmppi ssh-ed25519 ...` host key |
+| Variable | `DEPLOY_SSH_KNOWN_HOSTS` | Independently verified OpenSSH host key entry for `10.0.0.52` |
 
-Tailscale policy must allow `tag:ci` to reach the Pi's SSH port. Install the
-deploy public key in the Pi user's `authorized_keys`, and verify the Pi's SSH
-host key out of band before storing it in `VSMP_SSH_KNOWN_HOSTS`.
+Install the deploy public key in the Pi user's `authorized_keys`. Infrastructure owns the CC runner's TCP 22 allowlist. Update the known-hosts entry from a trusted administrative connection if the Pi's SSH host key changes.
 
 ## Offline library and captions
 
