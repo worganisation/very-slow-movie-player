@@ -48,7 +48,7 @@ jobs:
         run: >-
           uv pip install --only-binary :all: pip python-semantic-release==10.7.0 GitPython==3.1.59
 
-      - name: Publish semantic release
+      - name: Prepare or publish semantic release
         env:
           GH_TOKEN: ${{ secrets.WORGARSIDE_DEV_TOKEN }}
           GIT_COMMIT_AUTHOR: worgarside-dev <worgarside.dev@gmail.com>
@@ -68,18 +68,27 @@ jobs:
           esac
 
           expected_version="$("${command[@]}" --print)"
-          EXPECTED_VERSION="$expected_version" python - <<'PY'
+          [[ "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+          if EXPECTED_VERSION="$expected_version" python - <<'PY'
           import os
           import tomllib
           from pathlib import Path
           from very_slow_movie_player import __version__
 
           metadata = tomllib.loads(Path("pyproject.toml").read_text())
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          package = next(item for item in lock["package"] if item["source"].get("virtual") == ".")
           expected = os.environ["EXPECTED_VERSION"]
-          if metadata["project"]["version"] != expected or __version__ != expected:
-              raise SystemExit(
-                  f"Prepare version {expected} in a reviewed PR before releasing"
-              )
+          raise SystemExit(any(version != expected for version in (
+              metadata["project"]["version"], __version__, package["version"]
+          )))
           PY
-
-          "${command[@]}" --no-commit --no-changelog --skip-build
+          then
+            uv lock --check
+            "${command[@]}" --no-commit --no-changelog --skip-build
+          else
+            "${command[@]}" --no-commit --no-tag --no-push --no-vcs-release --no-changelog --skip-build
+            uv lock
+            bash .github/scripts/prepare-release.sh "$expected_version"
+          fi
