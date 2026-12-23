@@ -267,7 +267,7 @@ In Grafana Explore, select **Application traces** and query `{ resource.service.
 
 ## Release deployment
 
-Prepare the next version through a reviewed PR before running **Semantic Release**: update `project.version` in `pyproject.toml`, `very_slow_movie_player/__init__.py` and the root package version in `uv.lock`. The workflow checks that the committed version matches Semantic Release's expected version, then publishes the release tag without pushing a version commit to protected `main`. Release notes are published on GitHub; the locked runtime dependencies are installed during deployment.
+**Semantic Release** opens a release-preparation PR when the version on `main` needs to change. The PR updates the project metadata, runtime version and lockfile together. After the PR passes review and merges, dispatch the workflow again with the same release level to publish the tag and GitHub release notes. Deployment installs the locked runtime dependencies.
 
 The **Semantic Release** workflow is started manually on `main`. When it publishes a stable GitHub release, **Deploy VSMP Release** uses the shared CC Linux runner to deploy that exact tag over LAN SSH to `worgarside@10.0.0.52`. The same deployment workflow can redeploy a published tag through **Actions → Deploy VSMP Release → Run workflow**. A prerelease, draft, or tag without a published release is not deployed.
 
